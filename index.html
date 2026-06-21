@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Project RT</title>
+
+  <style>
+    :root{
+      --bg:#0f0f10;
+      --text:#f3f4f6;
+      --muted:rgba(243,244,246,.55);
+      --muted2:rgba(243,244,246,.35);
+      --border:rgba(255,255,255,.08);
+      --panel:rgba(255,255,255,.03);
+      --red:#ef4444;
+      --green:#22c55e;
+    }
+
+    html, body { height: 100%; margin: 0; }
+    body{
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    #screen{
+      height: 100%;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation; /* 모바일 터치 안정 */
+      transition: background-color 120ms linear;
+    }
+
+    /* 항상 한 덩어리로 중앙 정렬하기 위한 래퍼 */
+    .center{
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      padding: 24px;
+    }
+
+    /* 첫 화면 */
+    .logo{
+      font-size: 42px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.05;
+    }
+    .tagline{
+      font-size: 14px;
+      color: var(--muted);
+      letter-spacing: .2px;
+    }
+    .hint{
+      margin-top: 8px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* 결과 */
+    .ms{
+      font-size: 44px;
+      font-weight: 780;
+      letter-spacing: -0.8px;
+      line-height: 1.1;
+    }
+    .sub{
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* 요약 카드 */
+    .summary{
+      width: min(520px, calc(100vw - 48px));
+      border: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: 16px;
+      padding: 22px 20px 16px;
+      box-sizing: border-box;
+    }
+    .label{
+      font-size: 13px;
+      color: var(--muted);
+      letter-spacing: .6px;
+      text-transform: uppercase;
+    }
+    .avgRow{
+      margin-top: 10px;
+      display:flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 10px;
+    }
+    .avgNum{
+      font-size: 44px;
+      font-weight: 780;
+      letter-spacing: -0.8px;
+    }
+    .avgUnit{
+      font-size: 16px;
+      color: var(--muted);
+    }
+    .chartWrap{
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    canvas{
+      width: 100%;
+      height: 170px;
+      display: block;
+    }
+    .restart{
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .kbd{
+      margin-left: 6px;
+      padding: 2px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.04);
+      color: rgba(243,244,246,.75);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div id="screen" role="button" tabindex="0"></div>
+
+  <script>
+    const screen = document.getElementById("screen");
+
+    // idle | waiting | ready | result | summary
+    let state = "idle";
+    let timerId = null;
+    let startTime = 0;
+    let results = [];
+
+    function css(v){
+      return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+    }
+
+    function vibrate(pattern){
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    }
+
+    function set(bg, html){
+      screen.style.backgroundColor = bg;
+      // 항상 한 덩어리로 넣기(배치 찢어짐 방지)
+      screen.innerHTML = `<div class="center">${html}</div>`;
+    }
+
+    function randomDelay(){
+      return 1200 + Math.floor(Math.random() * 2800); // 1200~4000ms
+    }
+
+    function resetAll(){
+      clearTimeout(timerId);
+      timerId = null;
+      results = [];
+      state = "idle";
+      set(css("--bg"), `
+        <div class="logo">Project RT</div>
+        <div class="tagline">reaction time test</div>
+        <div class="hint">tap / click to start</div>
+      `);
+    }
+
+    function startRound(){
+      clearTimeout(timerId);
+      timerId = null;
+
+      state = "waiting";
+      set(css("--red"), `<div style="font-size:22px;opacity:.92">wait…</div>`);
+
+      timerId = setTimeout(() => {
+        state = "ready";
+        startTime = performance.now();
+        vibrate(25);
+        set(css("--green"), `<div style="font-size:22px;opacity:.92">now</div>`);
+      }, randomDelay());
+    }
+
+    function tooSoon(){
+      clearTimeout(timerId);
+      timerId = null;
+      vibrate([30, 40, 30]);
+      state = "result";
+      set(css("--bg"), `
+        <div style="font-size:22px;opacity:.92">too soon</div>
+        <div class="sub">tap to retry</div>
+      `);
+    }
+
+    function showResult(ms){
+      const v = Math.round(ms);
+      vibrate(15);
+      results.push(v);
+      state = "result";
+
+      if(results.length < 5){
+        set(css("--bg"), `
+          <div class="ms">${v} ms</div>
+          <div class="sub">${results.length}/5 · tap for next</div>
+        `);
+      } else {
+        showSummary();
+      }
+    }
+
+    function showSummary(){
+      state = "summary";
+      const avg = Math.round(results.reduce((a,b)=>a+b,0) / results.length);
+
+      // 요약 화면은 카드 자체가 하나의 덩어리여야 함
+      screen.style.backgroundColor = css("--bg");
+      screen.innerHTML = `
+        <div class="summary">
+          <div class="label">average</div>
+          <div class="avgRow">
+            <div class="avgNum">${avg}</div>
+            <div class="avgUnit">ms</div>
+          </div>
+
+          <div class="chartWrap">
+            <canvas id="chart"></canvas>
+          </div>
+
+          <div class="restart">tap to restart <span class="kbd">R</span> reset</div>
+        </div>
+      `;
+
+      drawChart(results);
+    }
+
+    function drawChart(vals){
+      const canvas = document.getElementById("chart");
+      const ctx = canvas.getContext("2d");
+
+      // DPI 보정
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = canvas.clientWidth;
+      const cssH = canvas.clientHeight;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+
+      ctx.clearRect(0,0,cssW,cssH);
+
+      const pad = {l: 22, r: 14, t: 18, b: 30};
+      const w = cssW - pad.l - pad.r;
+      const h = cssH - pad.t - pad.b;
+
+      const min = Math.min(...vals);
+      const max = Math.max(...vals);
+      const top = max + 20;
+      const bottom = Math.max(0, min - 20);
+
+      // 기준선
+      ctx.strokeStyle = "rgba(243,244,246,.12)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, pad.t + h + 0.5);
+      ctx.lineTo(pad.l + w, pad.t + h + 0.5);
+      ctx.stroke();
+
+      const n = vals.length; // 5
+      const gap = Math.max(10, w * 0.04);
+      const barW = (w - gap * (n - 1)) / n;
+
+      ctx.font = "12px system-ui, -apple-system, Segoe UI, Roboto, Noto Sans KR";
+      ctx.textAlign = "center";
+
+      for(let i=0;i<n;i++){
+        const v = vals[i];
+        const t = (v - bottom) / (top - bottom); // 0~1
+        const barH = Math.max(8, t * h);
+
+        const x = pad.l + i * (barW + gap);
+        const y = pad.t + (h - barH);
+
+        // 그림자
+        ctx.fillStyle = "rgba(0,0,0,.35)";
+        roundRect(ctx, x, y + 2, barW, barH, 10);
+        ctx.fill();
+
+        // 막대
+        ctx.fillStyle = css("--green");
+        roundRect(ctx, x, y, barW, barH, 10);
+        ctx.fill();
+
+        // 숫자 라벨
+        ctx.fillStyle = "rgba(243,244,246,.55)";
+        ctx.fillText(String(v), x + barW/2, pad.t + h + 20);
+      }
+    }
+
+    function roundRect(ctx, x, y, w, h, r){
+      const radius = Math.min(r, w/2, h/2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+    }
+
+    function act(){
+      if(state === "idle") return startRound();
+      if(state === "waiting") return tooSoon();
+      if(state === "ready") return showResult(performance.now() - startTime);
+      if(state === "result") return startRound();
+      if(state === "summary") return resetAll();
+    }
+
+    // ✅ 입력은 pointerdown 하나로 통일 (모바일 더블 트리거 제거)
+    screen.addEventListener("pointerdown", (e) => {
+      // 마우스/터치/펜 모두 여기로 들어옴
+      e.preventDefault();
+      act();
+    });
+
+    // 키보드도 지원
+    window.addEventListener("keydown", (e) => {
+      if(e.code === "Space" || e.code === "Enter"){
+        e.preventDefault();
+        act();
+      }
+      if(e.code === "KeyR"){
+        resetAll();
+      }
+    });
+
+    resetAll();
+  </script>
+</body>
+</html>
